@@ -4,6 +4,8 @@ A hybrid recommendation system combining **LSTM** and **LightGBM** to predict th
 
 ---
 
+# 🇬🇧 English Version
+
 # 🇫🇷 Version française
 
 ## 1. Présentation du projet
@@ -228,7 +230,6 @@ OTTO-Recommender-System/
 
 ---
 
-# 🇬🇧 English Version
 
 ## 1. Project Overview
 
