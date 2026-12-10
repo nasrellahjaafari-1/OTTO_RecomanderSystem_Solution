@@ -6,6 +6,227 @@ A hybrid recommendation system combining **LSTM** and **LightGBM** to predict th
 
 # 🇬🇧 English Version
 
+## 1. Project Overview
+
+This project aims to build an intelligent article recommendation system based on users' interaction histories.
+
+It combines two complementary Machine Learning techniques:
+
+- **LSTM (Long Short-Term Memory)**: learns sequential interaction patterns to predict potentially interesting articles.
+- **LightGBM**: analyzes candidate features and ranks articles according to their relevance.
+
+The system generates three types of recommendations:
+
+- **Clicks**: articles the user is likely to click.
+- **Carts**: articles the user is likely to add to the cart.
+- **Orders**: articles the user is likely to purchase.
+
+## 2. System Architecture
+
+The system is organized into several complementary stages.
+
+### General Architecture Diagram
+
+The following diagram illustrates the complete data flow, from the input dataset to the final recommendations.
+
+```mermaid
+flowchart TD
+    A["OTTO Dataset<br/>Sessions and Events"] --> B["Data Preparation<br/>Session ID, Article ID, Event Type, Timestamp"]
+
+    B --> C["Statistical Analysis"]
+    C --> C1["Article Popularity"]
+    C --> C2["Co-visitation Statistics"]
+    C --> C3["Vocabulary Construction"]
+
+    C1 --> D["LSTM Training Data"]
+    C2 --> E["Candidate Generation"]
+    C3 --> D
+
+    D --> F["Embedding Layer<br/>64-dimensional vectors"]
+    F --> G["LSTM Network"]
+    G --> H["Next Article Prediction"]
+    H --> I["Top 20 LSTM Candidates"]
+
+    C1 --> E
+    C2 --> E
+    B --> E
+    I --> E
+
+    E --> J["Candidate Merging<br/>Remove Duplicates"]
+    J --> K["Feature Engineering<br/>10 Features per Candidate"]
+
+    K --> L["LightGBM Training"]
+    L --> L1["Clicks Model"]
+    L --> L2["Carts Model"]
+    L --> L3["Orders Model"]
+
+    K --> M["Prediction Probabilities"]
+    L1 --> M
+    L2 --> M
+    L3 --> M
+
+    M --> N["Ranking and Top 20 Selection"]
+    N --> O["Clicks Recommendations"]
+    N --> P["Carts Recommendations"]
+    N --> Q["Orders Recommendations"]
+
+    O --> R["Evaluation: Recall@20"]
+    P --> R
+    Q --> R
+
+    R --> S["Final Submission"]
+```
+
+### Step 1 – Data Preparation
+
+The OTTO dataset contains user sessions. Each event includes:
+
+- `session`: session identifier.
+- `aid`: article identifier.
+- `type`: interaction type (clicks, carts, or orders).
+- `ts`: interaction timestamp.
+
+Events are grouped by session to reconstruct user interaction histories.
+
+### Step 2 – Statistical Analysis
+
+Three main operations are performed:
+
+- **Article Popularity**: counts article occurrences to identify the most popular articles.
+- **Co-visitation**: identifies articles that appear consecutively in the same session to discover relationships between articles.
+- **Vocabulary Construction**: maps original article IDs to numerical indices that can be processed by the neural network. Index 0 is reserved for padding and unknown articles.
+
+### Step 3 – LSTM Training
+
+The LSTM learns from sequences of articles in user sessions.
+
+The process includes:
+
+1. Extracting interaction sequences.
+2. Using up to the last 10 interactions as input.
+3. Applying left padding with zeros to obtain fixed-length sequences.
+4. Converting article indices into 64-dimensional vectors using an Embedding layer.
+5. Learning sequential patterns through the LSTM network.
+6. Predicting a probability distribution over the article vocabulary.
+
+The 20 articles with the highest probabilities are selected as candidates.
+
+### Step 4 – Candidate Generation
+
+To improve recommendation coverage, the system combines four candidate sources:
+
+- The last 20 articles from the session history.
+- Co-visitation neighbors of the last 5 articles.
+- The top 20 LSTM predictions.
+- The top 20 globally popular articles.
+
+All candidates are merged and duplicates are removed.
+
+### Step 5 – Feature Engineering
+
+For each candidate article, the system calculates 10 features:
+
+| Feature | Description |
+|---|---|
+| LSTM Probability | Probability predicted by the LSTM |
+| Co-visitation Score | Relationship score with recent articles |
+| Global Popularity | Global article popularity |
+| Session Occurrences | Number of occurrences in the session |
+| Click Count | Number of clicks |
+| Cart Count | Number of cart additions |
+| Order Count | Number of orders |
+| Recency | Distance from the last occurrence |
+| Last Interaction Type | Type of the last interaction |
+| Session Length | Number of interactions in the session |
+
+These features form the matrix `X`, with one row per candidate and 10 columns.
+
+### Step 6 – LightGBM Training
+
+The system trains three independent LightGBM models:
+
+- **LightGBM Clicks**: predicts candidate relevance for clicks.
+- **LightGBM Carts**: predicts candidate relevance for cart additions.
+- **LightGBM Orders**: predicts candidate relevance for orders.
+
+During training:
+
+- `X` represents the 10 features of each candidate.
+- `Y` represents the ground-truth label (0 or 1).
+- `Y = 1` if the candidate appears in the future interactions of the corresponding type.
+- `Y = 0` otherwise.
+
+Each model learns to distinguish relevant candidates from irrelevant ones.
+
+### Step 7 – Prediction and Ranking
+
+During prediction, the models receive only `X`.
+
+Each model calculates a relevance probability for every candidate using `predict_proba()`.
+
+Candidates are sorted in descending probability order, and the top 20 are selected independently for:
+
+- Clicks
+- Carts
+- Orders
+
+Popular articles are used as fallback candidates when necessary.
+
+### Step 8 – Evaluation
+
+Recommendations are compared with the actual future user interactions.
+
+The evaluation metric is **Recall@20**:
+
+\[
+Recall@20 = \frac{|Predicted \cap Actual|}{|Actual|}
+\]
+
+The final score is calculated using the following weights:
+
+\[
+Score = 0.10R_{clicks} + 0.30R_{carts} + 0.60R_{orders}
+\]
+
+Orders have the highest contribution to the final evaluation score.
+
+The final results are saved in `submission.csv.gz`.
+
+## 3. Technologies Used
+
+- Python
+- Pandas
+- NumPy
+- TensorFlow / Keras
+- LightGBM
+- Scikit-learn
+- Jupyter Notebook
+
+## 4. Project Structure
+
+```text
+OTTO-Recommender-System/
+│
+├── otto-lstm-lightgbm.ipynb
+├── README.md
+├── requirements.txt
+│
+└── data/
+    └── OTTO dataset files
+```
+
+*Note: The `data/` directory represents the expected location for the dataset. Dataset files may not be included in this repository.*
+
+## 5. Installation and Execution
+
+1. Clone the GitHub repository.
+2. Install the required Python libraries.
+3. Download the OTTO dataset.
+4. Place the dataset files in the directory expected by the notebook.
+5. Open `otto-lstm-lightgbm.ipynb` using Jupyter Notebook or Google Colab.
+6. Run the notebook cells in order.
+
+
 # 🇫🇷 Version française
 
 ## 1. Présentation du projet
@@ -230,226 +451,6 @@ OTTO-Recommender-System/
 
 ---
 
-
-## 1. Project Overview
-
-This project aims to build an intelligent article recommendation system based on users' interaction histories.
-
-It combines two complementary Machine Learning techniques:
-
-- **LSTM (Long Short-Term Memory)**: learns sequential interaction patterns to predict potentially interesting articles.
-- **LightGBM**: analyzes candidate features and ranks articles according to their relevance.
-
-The system generates three types of recommendations:
-
-- **Clicks**: articles the user is likely to click.
-- **Carts**: articles the user is likely to add to the cart.
-- **Orders**: articles the user is likely to purchase.
-
-## 2. System Architecture
-
-The system is organized into several complementary stages.
-
-### General Architecture Diagram
-
-The following diagram illustrates the complete data flow, from the input dataset to the final recommendations.
-
-```mermaid
-flowchart TD
-    A["OTTO Dataset<br/>Sessions and Events"] --> B["Data Preparation<br/>Session ID, Article ID, Event Type, Timestamp"]
-
-    B --> C["Statistical Analysis"]
-    C --> C1["Article Popularity"]
-    C --> C2["Co-visitation Statistics"]
-    C --> C3["Vocabulary Construction"]
-
-    C1 --> D["LSTM Training Data"]
-    C2 --> E["Candidate Generation"]
-    C3 --> D
-
-    D --> F["Embedding Layer<br/>64-dimensional vectors"]
-    F --> G["LSTM Network"]
-    G --> H["Next Article Prediction"]
-    H --> I["Top 20 LSTM Candidates"]
-
-    C1 --> E
-    C2 --> E
-    B --> E
-    I --> E
-
-    E --> J["Candidate Merging<br/>Remove Duplicates"]
-    J --> K["Feature Engineering<br/>10 Features per Candidate"]
-
-    K --> L["LightGBM Training"]
-    L --> L1["Clicks Model"]
-    L --> L2["Carts Model"]
-    L --> L3["Orders Model"]
-
-    K --> M["Prediction Probabilities"]
-    L1 --> M
-    L2 --> M
-    L3 --> M
-
-    M --> N["Ranking and Top 20 Selection"]
-    N --> O["Clicks Recommendations"]
-    N --> P["Carts Recommendations"]
-    N --> Q["Orders Recommendations"]
-
-    O --> R["Evaluation: Recall@20"]
-    P --> R
-    Q --> R
-
-    R --> S["Final Submission"]
-```
-
-### Step 1 – Data Preparation
-
-The OTTO dataset contains user sessions. Each event includes:
-
-- `session`: session identifier.
-- `aid`: article identifier.
-- `type`: interaction type (clicks, carts, or orders).
-- `ts`: interaction timestamp.
-
-Events are grouped by session to reconstruct user interaction histories.
-
-### Step 2 – Statistical Analysis
-
-Three main operations are performed:
-
-- **Article Popularity**: counts article occurrences to identify the most popular articles.
-- **Co-visitation**: identifies articles that appear consecutively in the same session to discover relationships between articles.
-- **Vocabulary Construction**: maps original article IDs to numerical indices that can be processed by the neural network. Index 0 is reserved for padding and unknown articles.
-
-### Step 3 – LSTM Training
-
-The LSTM learns from sequences of articles in user sessions.
-
-The process includes:
-
-1. Extracting interaction sequences.
-2. Using up to the last 10 interactions as input.
-3. Applying left padding with zeros to obtain fixed-length sequences.
-4. Converting article indices into 64-dimensional vectors using an Embedding layer.
-5. Learning sequential patterns through the LSTM network.
-6. Predicting a probability distribution over the article vocabulary.
-
-The 20 articles with the highest probabilities are selected as candidates.
-
-### Step 4 – Candidate Generation
-
-To improve recommendation coverage, the system combines four candidate sources:
-
-- The last 20 articles from the session history.
-- Co-visitation neighbors of the last 5 articles.
-- The top 20 LSTM predictions.
-- The top 20 globally popular articles.
-
-All candidates are merged and duplicates are removed.
-
-### Step 5 – Feature Engineering
-
-For each candidate article, the system calculates 10 features:
-
-| Feature | Description |
-|---|---|
-| LSTM Probability | Probability predicted by the LSTM |
-| Co-visitation Score | Relationship score with recent articles |
-| Global Popularity | Global article popularity |
-| Session Occurrences | Number of occurrences in the session |
-| Click Count | Number of clicks |
-| Cart Count | Number of cart additions |
-| Order Count | Number of orders |
-| Recency | Distance from the last occurrence |
-| Last Interaction Type | Type of the last interaction |
-| Session Length | Number of interactions in the session |
-
-These features form the matrix `X`, with one row per candidate and 10 columns.
-
-### Step 6 – LightGBM Training
-
-The system trains three independent LightGBM models:
-
-- **LightGBM Clicks**: predicts candidate relevance for clicks.
-- **LightGBM Carts**: predicts candidate relevance for cart additions.
-- **LightGBM Orders**: predicts candidate relevance for orders.
-
-During training:
-
-- `X` represents the 10 features of each candidate.
-- `Y` represents the ground-truth label (0 or 1).
-- `Y = 1` if the candidate appears in the future interactions of the corresponding type.
-- `Y = 0` otherwise.
-
-Each model learns to distinguish relevant candidates from irrelevant ones.
-
-### Step 7 – Prediction and Ranking
-
-During prediction, the models receive only `X`.
-
-Each model calculates a relevance probability for every candidate using `predict_proba()`.
-
-Candidates are sorted in descending probability order, and the top 20 are selected independently for:
-
-- Clicks
-- Carts
-- Orders
-
-Popular articles are used as fallback candidates when necessary.
-
-### Step 8 – Evaluation
-
-Recommendations are compared with the actual future user interactions.
-
-The evaluation metric is **Recall@20**:
-
-\[
-Recall@20 = \frac{|Predicted \cap Actual|}{|Actual|}
-\]
-
-The final score is calculated using the following weights:
-
-\[
-Score = 0.10R_{clicks} + 0.30R_{carts} + 0.60R_{orders}
-\]
-
-Orders have the highest contribution to the final evaluation score.
-
-The final results are saved in `submission.csv.gz`.
-
-## 3. Technologies Used
-
-- Python
-- Pandas
-- NumPy
-- TensorFlow / Keras
-- LightGBM
-- Scikit-learn
-- Jupyter Notebook
-
-## 4. Project Structure
-
-```text
-OTTO-Recommender-System/
-│
-├── otto-lstm-lightgbm.ipynb
-├── README.md
-├── requirements.txt
-│
-└── data/
-    └── OTTO dataset files
-```
-
-*Note: The `data/` directory represents the expected location for the dataset. Dataset files may not be included in this repository.*
-
-## 5. Installation and Execution
-
-1. Clone the GitHub repository.
-2. Install the required Python libraries.
-3. Download the OTTO dataset.
-4. Place the dataset files in the directory expected by the notebook.
-5. Open `otto-lstm-lightgbm.ipynb` using Jupyter Notebook or Google Colab.
-6. Run the notebook cells in order.
 
 ---
 
